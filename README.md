@@ -1,114 +1,169 @@
-# Smart Trash Bin: dashboard lokal
+<div align="center">
 
-Webcam melihat sampah, model YOLOv8n-cls menebak `organik` / `non_organik`, laptop mengirim perintah ke ESP32 lewat USB, servo membuka tutup hanya untuk non-organik. Semua jalan di laptop: tanpa cloud, tanpa CDN, tanpa akun. Dashboard hanya bisa dibuka dari laptop itu sendiri (`127.0.0.1`).
+<img src="assets/hero.svg" alt="A bottle is detected by the camera, the dashboard sends a command over USB, and the bin lid opens for 3.5 seconds" width="900">
 
-> **Status:** model sudah diuji di Colab, dan servo sudah diuji lewat Serial Monitor. Kamera + model + ESP32 **belum pernah diuji bersama** di alat asli.
+# Smart Trash Bin
 
-## Instal
+**A camera-guided trash bin that opens its lid only for non-organic waste.**
+YOLOv8 sees the object, a state machine decides, an ESP32 moves the servo.
 
-Python 3.10 ke atas.
+![Python](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-local%20only-009688?logo=fastapi&logoColor=white)
+![YOLOv8](https://img.shields.io/badge/Ultralytics-YOLOv8-111F68)
+![ESP32](https://img.shields.io/badge/ESP32-servo-E7352C?logo=espressif&logoColor=white)
+![Tests](https://img.shields.io/badge/tests-63%20passing-2F6B4F)
+![Offline](https://img.shields.io/badge/cloud-none-444)
 
+</div>
+
+---
+
+## What it does
+
+1. A camera (webcam or a phone through iVCam) watches the area in front of the bin.
+2. **YOLOv8n** draws a box and a name on each object (bottle, cup, phone, banana...).
+3. Known names are decided straight away: bottle, cup, phone, book → **non-organic**; banana, apple, orange → **organic**. Anything else is cropped and judged by a trained organic / non-organic classifier.
+4. A pure, unit-tested **state machine** waits for several consistent frames, then the laptop sends one character over USB serial.
+5. The **ESP32** turns the servo: the lid opens for **3.5 s** for non-organic waste and stays shut for organic waste.
+
+Everything runs on your laptop. No cloud, no CDN, no account. The dashboard only listens on `127.0.0.1`.
+
+<div align="center">
+<img src="assets/dashboard.png" alt="Dashboard screenshot in demo mode, showing a detected object, class confidence bars, lid status and controls" width="900">
+<br><sub>Dashboard in <code>--demo --sim-model</code> mode (synthetic image and scripted probabilities, no hardware). The UI is in Indonesian.</sub>
+</div>
+
+## Features
+
+| | |
+|---|---|
+| **Live detection** | MJPEG video with named boxes, per-class confidence, and a consecutive-frame counter |
+| **Safe lid logic** | Opens only after N consistent frames; refuses organic waste; cools down for 5 s between openings |
+| **Live settings** | Confidence threshold, frame count, motion threshold, open time and cool-down, applied instantly and validated |
+| **Real hardware link** | Auto-reconnect to the ESP32, only `O`, `1`, `0` ever sent, mock ESP32 for rehearsals |
+| **Train on your own photos** | Capture a dataset from the **Data** tab and run `train.py` |
+| **History** | Every event is logged to `riwayat.csv` and downloadable from the UI |
+| **Health indicators** | Camera, model, detector and ESP32 status always visible |
+| **Presentation mode** | Press `P` for a full-screen, large-text view |
+| **Demo mode** | Runs without a camera, model or board |
+
+## Architecture
+
+```mermaid
+flowchart LR
+    CAM[Camera<br/>webcam / iVCam] --> DET[YOLOv8n<br/>COCO objects]
+    DET -->|known name| PRI[Name to decision]
+    DET -->|unknown object| CLS[Classifier<br/>organic / non-organic]
+    PRI --> FSM{{State machine<br/>smoothing · N frames · cool-down}}
+    CLS --> FSM
+    FSM -->|O / 1 / 0| SER[USB serial]
+    SER --> ESP[ESP32] --> SRV[Servo lid]
+    FSM --> WEB[FastAPI<br/>MJPEG · WebSocket · REST]
+    WEB --> UI[Dashboard<br/>127.0.0.1:8000]
 ```
+
+States: `KOSONG` (empty) → `MENDETEKSI` (detecting) → `TERBUKA` (open) → `JEDA` (cool-down), plus `ORGANIK_DITOLAK` (organic rejected) and `RAGU` (unsure).
+
+## Quick start
+
+Python 3.10 or newer.
+
+```bash
 pip install -r requirements.txt
+python run.py --port COM6          # camera + model + ESP32
 ```
 
-(isinya: `ultralytics`, `opencv-python`, `pyserial`, `fastapi`, `uvicorn`, `python-multipart`)
+The browser opens at <http://127.0.0.1:8000>. Stop with `Ctrl+C`.
 
-Taruh file model di folder proyek dengan nama `best.pt`. Kalau tidak ada, program mencoba `best 1.pt`, atau pakai `--model <path>`.
+Put your classifier at `best.pt` (or `best 1.pt`, or `model_sendiri.pt` after training). The COCO detector `yolov8n.pt` (6 MB) is downloaded once on first run.
 
-## Menjalankan
+No hardware yet? Try the demo:
 
-```
-python run.py --port COM6        # alat lengkap: kamera + model + ESP32
-python run.py --no-serial        # tanpa ESP32
-python run.py --demo             # tanpa kamera, memutar gambar contoh
-python run.py --demo --sim-model --mock-serial   # tanpa alat sama sekali, untuk latihan presentasi
+```bash
+python run.py --demo --sim-model --mock-serial
 ```
 
-Browser terbuka otomatis ke `http://127.0.0.1:8000`. Hentikan dengan `Ctrl+C`.
+### Command-line options
 
-| Argumen | Arti |
+| Option | Meaning |
 |---|---|
-| `--port COM6` | Port serial ESP32. Disimpan ke `config.json` |
-| `--cam 0` | Indeks webcam (0 = bawaan laptop, 1 = webcam USB biasanya) |
-| `--model best.pt` | Path file model |
-| `--no-serial` | Jalan tanpa ESP32. Perintah buka/tutup tidak dikirim |
-| `--mock-serial` | ESP32 tiruan di memori, meniru `tong_esp32.ino` (tutup otomatis 7 s) |
-| `--demo [FOLDER]` | Tanpa kamera. Memutar foto dari `demo/` (nama file diawali `organik` atau `non_organik`), atau gambar sintetis kalau folder kosong |
-| `--sim-model` | Hanya dengan `--demo`: probabilitas diambil dari naskah demo, **bukan** dari model. UI menampilkan label "SIMULASI" |
-| `--http-port 8000` | Port dashboard |
-| `--no-browser` | Jangan buka browser otomatis |
+| `--port COM6` | ESP32 serial port (saved to `config.json`) |
+| `--cam 0` | Camera index. With iVCam installed, 0 is usually the phone, 1 the laptop webcam |
+| `--model PATH` | Classifier weights |
+| `--no-yolo` | Skip the object detector; only the trained classifier decides |
+| `--no-serial` | Run without an ESP32 (commands are not sent) |
+| `--mock-serial` | In-memory fake ESP32 that mimics the firmware |
+| `--demo [FOLDER]` | No camera. Plays photos from `demo/` or a synthetic scene |
+| `--sim-model` | With `--demo`: probabilities come from a script, not a model. The UI shows "SIMULASI" |
+| `--http-port 8000` | Dashboard port |
+| `--no-browser` | Do not open the browser |
 
-### Mengganti COM port
+## Hardware
 
-Ada tiga cara, pilih salah satu:
-1. `python run.py --port COM5`
-2. Di dashboard: **Pengaturan > Port serial ESP32 > Terapkan**. Program langsung menyambung ulang tanpa restart.
-3. Ubah `"port_serial"` di `config.json`.
+- ESP32 dev board (CP210x USB-UART), servo on **GPIO 18**
+- Any camera OpenCV can read (USB webcam or iVCam)
+- Firmware: [`tong_esp32.ino`](tong_esp32.ino), needs the **ESP32Servo** library
 
-Nomor port bisa dilihat di Arduino IDE > Tools > Port, atau di Device Manager > Ports (COM & LPT).
+Serial protocol, 115200 baud, one character each:
 
-## Cara kerja
-
-```
-kamera ─► selisih dari latar kosong > ambang gerak? ─tidak─► KOSONG (model tidak jalan)
-                        │ya
-                        ▼
-                 YOLOv8n-cls (224 px)
-                        │
-   keyakinan < ambang ──┼──► RAGU
-                        │
-        sama N frame berturut-turut? ─belum─► MENDETEKSI
-                        │ya
-        ┌───────────────┴───────────────┐
-   non_organik                       organik
-   kirim 'O' ► TERBUKA (7 s, firmware)   ORGANIK_DITOLAK (tutup tetap tertutup)
-            ► JEDA (sampai 9 s sejak buka)
-            ► KOSONG
-```
-
-- **Ambang gerak** = rata-rata selisih piksel abu-abu (0–255) antara frame (diperkecil ke 160×120) dan latar kosong. Nilai saat ini tampil di pojok kanan atas video, jadi kamu bisa menyetel ambang di alat asli: lihat nilainya saat kosong dan saat ada sampah, lalu pilih angka di antaranya.
-- **Latar kosong** direkam 1 detik setelah kamera menyala. Kosongkan area kamera sebelum menjalankan program, atau tekan **Rekam ulang latar kosong** kapan saja.
-- **Mode manual**: deteksi tetap jalan dan dicatat, tapi tutup hanya dibuka lewat tombol (`1` = buka tetap terbuka, `0` = tutup).
-- Backend hanya mengirim tiga karakter ke ESP32: `O`, `1`, `0`. Balasan `TERBUKA` / `TERTUTUP` dari ESP32 dipakai sebagai posisi tutup yang sebenarnya.
-- Setiap kejadian ditulis ke `riwayat.csv` (`waktu,hasil,keyakinan,aksi`). Berbeda dengan `smart_tong.py` yang hanya mencatat pembukaan, di sini organik yang ditolak dan aksi manual juga dicatat. Penghitung di dashboard hanya menghitung sesi yang sedang berjalan.
-- Pengaturan (ambang keyakinan, jumlah frame, ambang gerak, lama jeda, mode, port) disimpan di `config.json` dan langsung berlaku. Nilai di luar rentang ditolak.
-
-Pintasan: `P` = mode presentasi (layar penuh, teks besar).
-
-## Kendala umum
-
-| Gejala | Penyebab dan solusi |
+| Char | Action |
 |---|---|
-| "Kamera 0 tidak bisa dibuka" | Kamera dipakai Zoom/Teams/Kamera Windows. Tutup aplikasinya. Untuk webcam USB coba `--cam 1` |
-| "COM6 sedang dipakai program lain" | Serial Monitor atau Serial Plotter Arduino IDE masih terbuka. Tutup dulu (satu port hanya bisa dibuka satu program) |
-| "COM6 tidak ditemukan" | Kabel belum tercolok, kabel hanya untuk daya (bukan data), atau nomor port berbeda. Cek Device Manager |
-| ESP32 dicabut saat program jalan | Dashboard menampilkan "terputus" dengan warna merah, lalu program mencoba menyambung ulang tiap 2 detik. Kejadian yang terjadi saat terputus dicatat dengan "GAGAL: ESP32 tidak tersambung" |
-| Tutup tidak terbuka padahal sampah terlihat | Lihat nilai **gerak** di video. Kalau "di bawah ambang", turunkan ambang gerak. Kalau state **RAGU**, keyakinan model di bawah ambang |
-| Tutup terbuka untuk benda yang bukan sampah | Model hanya punya dua kelas, jadi tangan atau bayangan pun dipaksa jadi salah satunya. Naikkan ambang gerak atau jumlah frame |
-| "best.pt tidak ditemukan" | Salin `best.pt` ke folder ini atau pakai `--model path/ke/best.pt` |
-| "Port 8000 sudah dipakai" | Dashboard lain masih jalan. Tutup, atau pakai `--http-port 8001` |
-| `riwayat.csv` tidak bertambah | File sedang dibuka di Excel (terkunci). Tutup Excel |
+| `O` | Open the lid, close itself after 3.5 s |
+| `1` | Open and hold |
+| `0` | Close |
 
-## Keterbatasan model (jujur)
+The ESP32 answers `TERBUKA` / `TERTUTUP`, which the dashboard uses as the true lid position. The backend also sends `0` itself at 3.5 s, so timing holds even if the firmware was not re-flashed.
 
-- Akurasi 99,4% (179/180) diukur pada **foto dataset** (Kaggle Garbage Classification V2), bukan pada gambar webcam alat ini.
-- Foto organik didominasi makanan. Daun, kayu, dan kertas kurang terwakili.
-- Tidak ada kelas "kosong" atau "lainnya". Dalam mode `--demo` dengan model asli, gambar sintetis buah dan benda acak ditebak **non-organik**. Ini contoh nyata keterbatasan tersebut.
-- Kesalahan yang diketahui: serpihan kayu (organik) ditebak non-organik dengan keyakinan 85%.
+## Train on your own photos
 
-## Struktur
+The bundled classifier was trained on internet photos and has no "empty" class. For better accuracy on your camera:
+
+1. Open the **Data** tab, pick a class, name the object and press **Ambil 30** while moving the item around. Collect at least 30 photos per class (`kosong`, `non_organik`, `organik`), ideally 80+, over several separate sessions.
+2. Stop the dashboard and run `python train.py` (`--size s` for a bigger model).
+3. Restart. `model_sendiri.pt` is picked up automatically.
+
+Validation uses whole capture sessions held out, not random photos. Photos taken back to back are near-duplicates, and a random split would make the accuracy look better than it is.
+
+## Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| White video, "Waiting for iVCam connection" | Open the iVCam app on the phone first |
+| "Camera 0 cannot be opened" | Another app (Zoom, Teams) holds it. Try `--cam 1` |
+| "COM6 not found" | Charge-only USB cable, or a different port. Check Device Manager |
+| "COM6 in use" | Close the Arduino Serial Monitor |
+| Lid never opens | Check the object name on the video. State `RAGU` means confidence is below the threshold. Lower **jumlah frame** to 3 if it feels slow |
+| "Port 8000 already in use" | Another dashboard is running, or use `--http-port 8001` |
+| `riwayat.csv` not growing | The file is locked by Excel |
+
+## Honest limitations
+
+- **Tested on real hardware:** the dashboard's Open / Close buttons move the servo through the ESP32. **Not yet tested end to end:** a real object in front of the camera opening the lid automatically. Expect to tune thresholds.
+- The bundled classifier's 99.4% (179/180) was measured on **dataset photos**, not on this device's camera.
+- COCO knows 80 object types. Items it does not know (a lighter, a snack wrapper) fall back to the classifier, which can be wrong. Train on your own photos for those.
+- The name-to-class table in [`app/detector.py`](app/detector.py) is a simple heuristic: a paper cup is still "cup", a banana peel is not "banana".
+- Detection quality depends on lighting and camera angle. The dashboard is not a safety device.
+
+## Project layout
 
 ```
-run.py               titik masuk
-app/state_machine.py logika murni, tanpa I/O (diuji unit)
-app/engine.py        thread inferensi, riwayat CSV
-app/camera.py        webcam / sumber demo
-app/classifier.py    YOLO, riwayat training dari checkpoint
-app/serial_link.py   pyserial + sambung ulang + ESP32 tiruan
-app/server.py        FastAPI: /video (MJPEG), /ws, /api/*
-web/                 HTML/CSS/JS tanpa build, font IBM Plex lokal
-tests/               python -m pytest
+run.py                entry point
+train.py              train the 3-class model from your photos
+tong_esp32.ino        ESP32 firmware
+app/state_machine.py  pure decision logic, no I/O (unit-tested)
+app/engine.py         inference thread, history, drawing
+app/detector.py       YOLOv8n objects and name table
+app/classifier.py     organic / non-organic classifier
+app/camera.py         webcam and demo sources
+app/serial_link.py    pyserial, auto-reconnect, mock ESP32
+app/server.py         FastAPI: /video, /ws, /api/*
+web/                  plain HTML / CSS / JS, local IBM Plex fonts
+tests/                pytest suite
+assets/               README images
 ```
 
-Tes: `pip install pytest httpx` lalu `python -m pytest`.
+Run the tests with `pip install pytest httpx` then `python -m pytest`.
+
+## Credits
+
+Built with [Ultralytics YOLOv8](https://github.com/ultralytics/ultralytics), [FastAPI](https://fastapi.tiangolo.com/), [OpenCV](https://opencv.org/), and IBM Plex (SIL OFL).

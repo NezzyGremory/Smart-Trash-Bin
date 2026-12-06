@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Smart Trash Bin · Panel operator</title>
+<link rel="preload" href="fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/ibm-plex-mono-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/app.css">
+<script type="module" src="js/main.js"></script>
+</head>
+<body>
+<a class="skip" href="#utama">Lewati ke panel utama</a>
+
+<header class="bar">
+  <div class="bar__id">
+    <span class="bar__name">Smart Trash Bin</span>
+    <span class="bar__sub">Panel operator</span>
+  </div>
+
+  <ul class="health" aria-label="Kesehatan sistem">
+    <li class="health__item" data-health="camera"><span class="health__icon" data-icon="camera"></span><span class="health__label">Kamera</span><span class="health__dot" aria-hidden="true"></span><span class="health__value mono">—</span></li>
+    <li class="health__item" data-health="model"><span class="health__icon" data-icon="chip"></span><span class="health__label">Model</span><span class="health__dot" aria-hidden="true"></span><span class="health__value mono">—</span></li>
+    <li class="health__item" data-health="detector" hidden><span class="health__icon" data-icon="scan"></span><span class="health__label">YOLO</span><span class="health__dot" aria-hidden="true"></span><span class="health__value mono">—</span></li>
+    <li class="health__item" data-health="serial"><span class="health__icon" data-icon="plug"></span><span class="health__label">ESP32</span><span class="health__dot" aria-hidden="true"></span><span class="health__value mono">—</span></li>
+  </ul>
+
+  <nav class="tabs" aria-label="Halaman">
+    <a href="#monitor" class="tabs__link" data-route="monitor">Monitor</a>
+    <a href="#model" class="tabs__link" data-route="model">Model</a>
+    <a href="#data" class="tabs__link" data-route="data">Data</a>
+  </nav>
+  <button type="button" class="btn btn--ghost" id="btn-present" aria-pressed="false" aria-label="Mode presentasi" title="Mode presentasi (P)">
+    <span data-icon="expand"></span><span>Presentasi</span>
+  </button>
+</header>
+
+<div class="conn" id="conn" hidden role="alert">
+  <span data-icon="alert"></span>
+  <span>Koneksi ke server terputus. Pastikan <code>python run.py</code> masih jalan. Mencoba menyambung ulang…</span>
+</div>
+<ul class="alerts" id="alerts" aria-live="polite"></ul>
+
+<main id="utama">
+  <!-- ============================================================ MONITOR -->
+  <section class="view view--monitor" data-view="monitor" aria-label="Monitor">
+    <div class="stage">
+      <figure class="cam" id="cam" data-state="KOSONG">
+        <img id="video" alt="Gambar kamera langsung" width="640" height="480">
+        <div class="cam__fail" id="cam-fail" hidden>
+          <span data-icon="camera-off"></span>
+          <strong>Kamera tidak tersedia</strong>
+          <p id="cam-fail-detail"></p>
+        </div>
+
+        <div class="hud hud--top">
+          <span class="hud__state" id="hud-state">KOSONG</span>
+          <span class="hud__demo" id="hud-demo" hidden>DEMO</span>
+          <span class="hud__motion mono" id="hud-motion" title="Selisih gambar dari latar kosong / ambang gerak">gerak — / —</span>
+        </div>
+
+        <div class="hud hud--bottom">
+          <div class="hud__guess">
+            <span class="hud__k">Tebakan</span>
+            <span class="hud__label" id="hud-label">—</span>
+          </div>
+          <div class="hud__conf">
+            <span class="hud__k">Keyakinan</span>
+            <span class="hud__num mono" id="hud-conf">—</span>
+          </div>
+          <div class="hud__streak">
+            <span class="hud__k">Frame berturut</span>
+            <span class="pips" id="hud-pips" aria-hidden="true"></span>
+            <span class="hud__num hud__num--sm mono" id="hud-streak">0/5</span>
+          </div>
+        </div>
+      </figure>
+    </div>
+
+    <aside class="side" aria-label="Status dan kontrol">
+      <section class="block block--state" aria-labelledby="h-state">
+        <h2 class="eyebrow" id="h-state">Status</h2>
+        <div class="state" id="state" data-state="KOSONG">
+          <span class="state__icon" id="state-icon" data-icon="circle"></span>
+          <span class="state__word" id="state-word">KOSONG</span>
+        </div>
+        <p class="state__desc" id="state-desc" role="status" aria-atomic="true">Menyiapkan…</p>
+      </section>
+
+      <section class="block" aria-labelledby="h-lid">
+        <h2 class="eyebrow" id="h-lid">Tutup</h2>
+        <div class="lid" id="lid" data-open="false">
+          <span class="lid__icon" id="lid-icon" data-icon="lid-closed"></span>
+          <span class="lid__word" id="lid-word">Tertutup</span>
+          <span class="lid__time mono" id="lid-time"></span>
+        </div>
+        <div class="meter idle" id="lid-meter">
+          <div class="meter__fill" id="lid-meter-fill"></div>
+        </div>
+        <p class="lid__note" id="lid-note"></p>
+      </section>
+
+      <section class="block" aria-labelledby="h-conf">
+        <h2 class="eyebrow" id="h-conf">Keyakinan per kelas</h2>
+        <div class="conf" id="conf">
+          <div class="conf__row" data-cls="non_organik">
+            <span class="conf__name">Non-organik</span>
+            <span class="conf__val mono">—</span>
+            <div class="conf__track"><div class="conf__fill"></div><div class="conf__thr" title="Ambang"></div></div>
+          </div>
+          <div class="conf__row" data-cls="organik">
+            <span class="conf__name">Organik</span>
+            <span class="conf__val mono">—</span>
+            <div class="conf__track"><div class="conf__fill"></div><div class="conf__thr" title="Ambang"></div></div>
+          </div>
+          <div class="conf__row" data-cls="kosong" hidden>
+            <span class="conf__name">Kosong</span>
+            <span class="conf__val mono">—</span>
+            <div class="conf__track"><div class="conf__fill"></div><div class="conf__thr" hidden></div></div>
+          </div>
+          <p class="conf__note">Garis tegak = ambang <span class="mono" id="conf-thr">80%</span></p>
+        </div>
+      </section>
+
+      <section class="block" aria-labelledby="h-count">
+        <h2 class="eyebrow" id="h-count">Sesi ini</h2>
+        <dl class="counts">
+          <div><dt>Non-organik</dt><dd class="mono" id="c-non">0</dd></div>
+          <div><dt>Organik ditolak</dt><dd class="mono c-amber" id="c-org">0</dd></div>
+          <div><dt>Tutup dibuka</dt><dd class="mono" id="c-open">0</dd></div>
+        </dl>
+      </section>
+
+      <section class="block block--controls" aria-labelledby="h-ctl">
+        <h2 class="eyebrow" id="h-ctl">Kontrol</h2>
+        <div class="seg" role="radiogroup" aria-label="Mode">
+          <button type="button" role="radio" class="seg__btn" data-mode="otomatis" aria-checked="true">Otomatis</button>
+          <button type="button" role="radio" class="seg__btn" data-mode="manual" aria-checked="false">Manual</button>
+        </div>
+        <div class="ctl">
+          <button type="button" class="btn btn--primary" id="btn-open"><span data-icon="lid-open"></span><span>Buka</span></button>
+          <button type="button" class="btn" id="btn-close"><span data-icon="lid-closed"></span><span>Tutup</span></button>
+          <button type="button" class="btn btn--wide" id="btn-bg" title="Kosongkan area kamera dulu, lalu tekan"><span data-icon="refresh"></span><span>Rekam ulang latar kosong</span></button>
+        </div>
+        <p class="ctl__msg" id="ctl-msg" aria-live="polite"></p>
+      </section>
+    </aside>
+
+    <section class="panel panel--history" aria-labelledby="h-hist">
+      <div class="panel__head">
+        <h2 class="panel__title" id="h-hist">Riwayat kejadian</h2>
+        <a class="btn btn--ghost btn--sm" href="/api/history.csv" download="riwayat.csv"><span data-icon="download"></span><span>Unduh riwayat.csv</span></a>
+      </div>
+      <div class="table-wrap" tabindex="0" aria-label="Tabel riwayat, bisa digulir">
+        <table class="table">
+          <thead><tr><th scope="col">Waktu</th><th scope="col">Hasil</th><th scope="col" class="num">Keyakinan</th><th scope="col">Aksi</th></tr></thead>
+          <tbody id="hist-body"></tbody>
+        </table>
+        <p class="empty" id="hist-empty">Belum ada kejadian di sesi ini.</p>
+      </div>
+    </section>
+
+    <section class="panel panel--settings" aria-labelledby="h-set">
+      <div class="panel__head">
+        <h2 class="panel__title" id="h-set">Pengaturan</h2>
+        <span class="panel__hint">Langsung berlaku, disimpan di config.json</span>
+      </div>
+      <form class="settings" id="settings" novalidate>
+        <div class="field" data-field="ambang_keyakinan">
+          <label for="f-conf">Ambang keyakinan</label>
+          <div class="field__ctl"><input type="range" id="f-conf-r" min="50" max="99" step="1" aria-hidden="true" tabindex="-1"><input type="number" id="f-conf" min="50" max="99" step="1" inputmode="numeric" aria-describedby="f-conf-h"><span class="unit">%</span></div>
+          <p class="field__help" id="f-conf-h">Tutup hanya dibuka jika keyakinan non-organik ≥ nilai ini. 50–99.</p>
+        </div>
+        <div class="field" data-field="jumlah_frame">
+          <label for="f-frames">Jumlah frame berturut-turut</label>
+          <div class="field__ctl"><input type="range" id="f-frames-r" min="1" max="30" step="1" aria-hidden="true" tabindex="-1"><input type="number" id="f-frames" min="1" max="30" step="1" inputmode="numeric" aria-describedby="f-frames-h"><span class="unit">frame</span></div>
+          <p class="field__help" id="f-frames-h">1–30.</p>
+        </div>
+        <div class="field" data-field="ambang_gerak">
+          <label for="f-motion">Ambang gerak</label>
+          <div class="field__ctl"><input type="range" id="f-motion-r" min="1" max="100" step="0.5" aria-hidden="true" tabindex="-1"><input type="number" id="f-motion" min="1" max="100" step="0.5" inputmode="decimal" aria-describedby="f-motion-h"><span class="unit">/255</span></div>
+          <p class="field__help" id="f-motion-h">Dipakai hanya bila model tidak punya kelas &quot;kosong&quot;: model baru dijalankan kalau gambar berbeda dari latar kosong sebesar ini. Sekarang: <span class="mono" id="f-motion-live">—</span>. 1–100.</p>
+        </div>
+        <div class="field" data-field="lama_buka_s">
+          <label for="f-open">Lama tutup terbuka</label>
+          <div class="field__ctl"><input type="range" id="f-open-r" min="1" max="10" step="0.5" aria-hidden="true" tabindex="-1"><input type="number" id="f-open" min="1" max="10" step="0.5" inputmode="decimal" aria-describedby="f-open-h"><span class="unit">detik</span></div>
+          <p class="field__help" id="f-open-h">Setelah itu dashboard mengirim perintah tutup. 1–10.</p>
+        </div>
+        <div class="field" data-field="lama_jeda_s">
+          <label for="f-cool">Lama jeda sejak tutup mulai terbuka</label>
+          <div class="field__ctl"><input type="range" id="f-cool-r" min="1" max="60" step="0.5" aria-hidden="true" tabindex="-1"><input type="number" id="f-cool" min="1" max="60" step="0.5" inputmode="decimal" aria-describedby="f-cool-h"><span class="unit">detik</span></div>
+          <p class="field__help" id="f-cool-h">Tidak boleh lebih pendek dari lama buka. Selisihnya = waktu mengambil benda sebelum deteksi berikutnya.</p>
+        </div>
+        <div class="field" data-field="port_serial">
+          <label for="f-port">Port serial ESP32</label>
+          <div class="field__ctl"><input type="text" id="f-port" maxlength="24" spellcheck="false" autocomplete="off" aria-describedby="f-port-h"><button type="submit" class="btn btn--sm">Terapkan</button></div>
+          <p class="field__help" id="f-port-h">Contoh COM6. Lihat di Arduino IDE &gt; Tools &gt; Port.</p>
+        </div>
+        <p class="settings__msg" id="set-msg" aria-live="polite"></p>
+      </form>
+    </section>
+  </section>
+
+
+  <!-- =============================================================== DATA -->
+  <section class="view view--data" data-view="data" aria-label="Kumpulkan foto latih" hidden>
+    <section class="panel" aria-labelledby="h-data">
+      <div class="panel__head">
+        <h2 class="panel__title" id="h-data">Kumpulkan foto latih</h2>
+        <span class="panel__hint">Dari kamera yang sama dengan alat</span>
+      </div>
+      <div class="data">
+        <figure class="data__cam"><img id="data-video" alt="Pratinjau kamera" width="640" height="480"></figure>
+        <form class="data__ctl" id="data-form">
+          <fieldset class="klass">
+            <legend>Apa yang ada di depan kamera?</legend>
+            <label class="klass__opt"><input type="radio" name="klass" value="kosong" checked><span><b>Kosong</b><i>Tidak ada sampah di area. Boleh ada tangan atau bayangan lewat.</i></span></label>
+            <label class="klass__opt"><input type="radio" name="klass" value="non_organik"><span><b>Non-organik</b><i>Plastik, kardus, kertas keras, HP, kaleng, kaca.</i></span></label>
+            <label class="klass__opt"><input type="radio" name="klass" value="organik"><span><b>Organik</b><i>Sisa makanan, kulit buah, daun, kayu.</i></span></label>
+          </fieldset>
+          <div class="field">
+            <label for="data-tag">Jenis benda (catatan)</label>
+            <div class="field__ctl"><input type="text" id="data-tag" maxlength="24" placeholder="mis. kardus, plastik, hp" autocomplete="off" spellcheck="false"></div>
+          </div>
+          <div class="ctl">
+            <button type="submit" class="btn btn--primary" id="data-one"><span data-icon="camera"></span><span>Ambil 1 foto</span></button>
+            <button type="button" class="btn" id="data-burst"><span data-icon="refresh"></span><span>Ambil 30 (8 detik)</span></button>
+          </div>
+          <p class="ctl__msg" id="data-msg" aria-live="polite"></p>
+        </form>
+      </div>
+    </section>
+    <section class="panel" aria-labelledby="h-dcount">
+      <div class="panel__head">
+        <h2 class="panel__title" id="h-dcount">Jumlah foto</h2>
+        <span class="panel__hint" id="data-hint"></span>
+      </div>
+      <table class="table" id="data-table">
+        <thead><tr><th scope="col">Kelas</th><th scope="col" class="num">Foto</th><th scope="col">Rincian</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <div class="howto">
+        <h3>Cara melatih</h3>
+        <ol>
+          <li>Kumpulkan minimal 30 foto per kelas, idealnya 80 atau lebih. Tiap foto adalah seluruh gambar kamera, sama dengan yang dinilai model saat alat bekerja. Miringkan dan geser benda, ganti benda, dan ubah cahaya di antara pengambilan.</li>
+          <li>Ambil dalam beberapa <b>sesi terpisah</b> (jeda beberapa detik antar sesi). Saat melatih, satu sesi utuh disisihkan untuk menguji, supaya akurasinya jujur.</li>
+          <li>Ambil <b>kosong</b> dengan kondisi cahaya dan sudut kamera yang sama persis dengan saat alat dipakai.</li>
+          <li>Hentikan dashboard (<code>Ctrl+C</code>), lalu jalankan <code>python train.py</code>.</li>
+          <li>Jalankan lagi <code>python run.py --port COM6</code>. Model baru <code>model_sendiri.pt</code> dipakai otomatis.</li>
+        </ol>
+      </div>
+    </section>
+  </section>
+
+  <!-- ============================================================== MODEL -->
+  <section class="view view--model" data-view="model" aria-label="Tentang model" hidden>
+    <section class="panel" aria-labelledby="h-about">
+      <div class="panel__head"><h2 class="panel__title" id="h-about">Tentang model</h2></div>
+      <div class="about">
+        <dl class="spec" id="spec"></dl>
+        <div class="score">
+          <span class="score__big mono" id="score-acc">99,4%</span>
+          <span class="score__sub">akurasi data test · <span class="mono" id="score-n">179/180</span> benar</span>
+        </div>
+        <figure class="cm">
+          <figcaption>Confusion matrix (data test)</figcaption>
+          <table class="cm__table" id="cm"></table>
+        </figure>
+        <table class="table table--compact" id="perclass">
+          <thead><tr><th scope="col">Kelas</th><th scope="col" class="num">Precision</th><th scope="col" class="num">Recall</th><th scope="col" class="num">F1</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="caveat">
+        <h3 class="caveat__title"><span data-icon="alert"></span>Batas angka ini</h3>
+        <ul id="caveats"></ul>
+        <p class="caveat__status" id="integration"></p>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="h-train">
+      <div class="panel__head">
+        <h2 class="panel__title" id="h-train">Kurva training</h2>
+        <span class="panel__hint" id="train-src">Dari checkpoint model</span>
+      </div>
+      <div class="charts" id="charts">
+        <figure class="chart"><figcaption>Loss per epoch</figcaption><div id="chart-loss"></div></figure>
+        <figure class="chart"><figcaption>Akurasi validasi per epoch</figcaption><div id="chart-acc"></div></figure>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="h-try">
+      <div class="panel__head">
+        <h2 class="panel__title" id="h-try">Tes foto</h2>
+        <span class="panel__hint">Satu foto, tidak memengaruhi tutup atau riwayat</span>
+      </div>
+      <div class="try">
+        <label class="drop" id="drop">
+          <input type="file" id="try-file" accept="image/jpeg,image/png,image/webp">
+          <span data-icon="upload"></span>
+          <span>Pilih foto atau seret ke sini</span>
+          <span class="drop__hint">JPG/PNG, maks 10 MB</span>
+        </label>
+        <div class="try__out" id="try-out" hidden>
+          <img id="try-img" alt="Foto yang diuji">
+          <div class="try__res">
+            <span class="eyebrow">Tebakan</span>
+            <span class="try__label" id="try-label"></span>
+            <div class="conf" id="try-conf">
+              <div class="conf__row" data-cls="non_organik"><span class="conf__name">Non-organik</span><span class="conf__val mono"></span><div class="conf__track"><div class="conf__fill"></div><div class="conf__thr"></div></div></div>
+              <div class="conf__row" data-cls="organik"><span class="conf__name">Organik</span><span class="conf__val mono"></span><div class="conf__track"><div class="conf__fill"></div><div class="conf__thr"></div></div></div>
+            </div>
+            <p class="try__note mono" id="try-note"></p>
+          </div>
+        </div>
+        <p class="try__err" id="try-err" role="alert"></p>
+      </div>
+    </section>
+  </section>
+</main>
+</body>
+</html>

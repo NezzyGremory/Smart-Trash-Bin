@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Local state created at runtime
+config.json
+riwayat.csv
+
+# Your own photos and training output
+dataset_sendiri/
+dataset_split/
+runs/
+model_sendiri.pt
+
+# Auto-downloaded weights (fetched on first run)
+yolov8n.pt
+yolov8n-cls.pt
+yolov8s-cls.pt
+
+# Editor / tooling
+.claude/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
