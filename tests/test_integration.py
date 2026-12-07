@@ -286,7 +286,6 @@ def test_yolo_tanpa_objek_tidak_membuka(yolo_rig):
     time.sleep(1.5)
     assert eng.snapshot()["state"] == "KOSONG" and clf.calls == 0
 
-
 def test_yolo_botol_membuka_servo_tanpa_menunggu_model(yolo_rig):
     eng, src, clf, det = yolo_rig
     det.dets = [Detection("bottle", 0.62, (200, 100, 440, 380))]

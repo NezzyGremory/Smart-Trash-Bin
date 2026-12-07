@@ -101,6 +101,9 @@ python run.py --demo --sim-model --mock-serial
 ## Hardware
 
 - ESP32 dev board (CP210x USB-UART), servo on **GPIO 18**
+- Three LEDs, each through a 220 Ω resistor to GND: red **GPIO 25**, yellow **GPIO 26**, green **GPIO 27**.
+  Lid closed: red → yellow → green light up one at a time in a loop. Lid open: only green stays on.
+- Active buzzer: (+) to **GPIO 14** (no resistor), (−) to GND. It sounds continuously while the lid is open.
 - Any camera OpenCV can read (USB webcam or iVCam)
 - Firmware: [`tong_esp32.ino`](tong_esp32.ino), needs the **ESP32Servo** library
 
